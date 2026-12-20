@@ -44,6 +44,27 @@ public final class SettingCheck {
         assert Reach.dist2(10.5, 10.5, 10.5, box) == 0;          // inside
         assert Reach.dist2(8, 10.5, 10.5, box) == 4;             // 2 away from a face
         assert Reach.dist2(8, 8, 8, box) == 12;                  // 2 away from a corner on every axis
+        assert Reach.far2(10.5, 10.5, 10.5, box) == 0.75;        // half a block to every corner on every axis
+
+        double[] face = {0, -1, -1, 0, 1, 1};                    // a 2 x 2 rectangle in the x = 0 plane
+        var cells = new java.util.ArrayList<double[]>();
+        Reach.clip(face, 0, 0, 0, 2, 1 / 16.0, cells::add);
+        assert cells.size() == 1;                                // fully inside: one piece, not split
+        cells.clear();
+        Reach.clip(face, 5, 0, 0, 0.5, 1 / 16.0, cells::add);
+        assert cells.isEmpty();                                  // fully outside
+        Reach.clip(face, 0, 0, 0, 0.5, 1 / 16.0, cells::add);    // cut by a circle of radius 0.5
+        double area = 0;
+        for (double[] cell : cells) area += (cell[4] - cell[1]) * (cell[5] - cell[2]);
+        assert Math.abs(area - Math.PI * 0.25) < 0.05 : area;    // follows the circle to about one cell
+        assert cells.size() < 200;                               // only the edge is split
+        double[] q = Reach.corners(new double[] {3, 1, 2, 3, 4, 6});
+        assert q.length == 12 && q[0] == 3 && q[3] == 3 && q[6] == 3 && q[9] == 3;
+        q = Reach.corners(new double[] {1, 7, 2, 4, 7, 6});
+        assert q[1] == 7 && q[4] == 7 && q[7] == 7 && q[10] == 7;
+        q = Reach.corners(new double[] {1, 2, 9, 4, 6, 9});
+        assert q[2] == 9 && q[5] == 9 && q[8] == 9 && q[11] == 9;
+
         float[] s = Reach.sphere(4.5, 16, 32);
         assert s.length == 16 * 32 * 4 * 3;
         for (int k = 0; k < s.length; k += 3) assert Math.abs(Math.sqrt(s[k] * s[k] + s[k + 1] * s[k + 1] + s[k + 2] * s[k + 2]) - 4.5) < 1e-4;

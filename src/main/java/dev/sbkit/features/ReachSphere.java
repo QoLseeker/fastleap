@@ -17,6 +17,7 @@ import net.minecraft.client.renderer.feature.CustomFeatureRenderer;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
@@ -36,8 +37,11 @@ public final class ReachSphere extends Feature {
     private static final TagKey<Block> PANES = TagKey.create(Registries.BLOCK, Identifier.parse("c:glass_panes"));
     private static final float[] DEFAULT_COLOR = {0.33f, 1f, 1f};
     private static final float GLASS_ALPHA = 0.7f; // shortcut: fixed tint strength, make it a setting if someone wants it
-    private static final float PAD = 0.002f; // keeps the tint from z-fighting the glass it covers
+    private static final double PAD = 0.002; // keeps the tint from z-fighting the glass it covers
+    private static final double MIN_CELL = 1 / 16.0; // how closely the tint follows the sphere edge
     private static final int LAT = 16, LON = 32, FLOATS = 7; // per vertex: x y z r g b a
+    /** Face index = axis * 2 + side: -x, +x, -y, +y, -z, +z. */
+    private static final Direction[] DIRS = {Direction.WEST, Direction.EAST, Direction.DOWN, Direction.UP, Direction.NORTH, Direction.SOUTH};
 
     private final Setting.Int opacity = add(new Setting.Int("opacity", "Sphere opacity (%)", 20, 0, 100, 1));
     private final Setting.Text color = add(new Setting.Text("color", "Color (hex)", "55FFFF"));
@@ -99,9 +103,15 @@ public final class ReachSphere extends Feature {
             var state = mc.level.getBlockState(p);
             if (!state.is(GLASS) && !state.is(PANES)) continue;
             final double ox = p.getX(), oy = p.getY(), oz = p.getZ();
+            // A face between two glass blocks is inside the glass and never seen, so it gets no tint.
+            int sealed = 0;
+            if (state.is(GLASS)) {
+                for (int i = 0; i < 6; i++) if (mc.level.getBlockState(p.relative(DIRS[i])).is(GLASS)) sealed |= 1 << i;
+            }
+            final int hidden = sealed;
             // Per box, so a pane counts by its thin shape and not as a whole block.
             state.getShape(mc.level, p).forAllBoxes((x1, y1, z1, x2, y2, z2) -> {
-                double[] box = {ox + x1, oy + y1, oz + z1, ox + x2, oy + y2, oz + z2};
+                double[] box = {ox + x1, oy + y1, oz + z1, ox + x2, oy + y2, oz + z2, hidden};
                 if (Reach.dist2(eye.x, eye.y, eye.z, box) <= r2) next.add(box);
             });
         }
@@ -117,7 +127,7 @@ public final class ReachSphere extends Feature {
         float[] rgb = Reach.color(color.get(), DEFAULT_COLOR);
         boolean drawSphere = opacity.get() > 0;
         List<double[]> boxes = glass;
-        Buf buf = new Buf((drawSphere ? LAT * LON * 4 : 0) + boxes.size() * 24);
+        Buf buf = new Buf(drawSphere ? LAT * LON * 4 : 0);
 
         PoseStack ps = ctx.poseStack();
         if (drawSphere) {
@@ -129,7 +139,15 @@ public final class ReachSphere extends Feature {
         for (double[] b : boxes) {
             ps.pushPose();
             ps.translate(b[0] - cam.x, b[1] - cam.y, b[2] - cam.z);
-            box(buf, ps.last(), (float) (b[3] - b[0]), (float) (b[4] - b[1]), (float) (b[5] - b[2]), rgb);
+            PoseStack.Pose pose = ps.last();
+            for (int face = 0; face < 6; face++) {
+                if ((((int) b[6]) >> face & 1) != 0) continue;
+                // Only the part of the face inside the sphere is kept. Coordinates go out relative to the box, to stay precise far from 0.
+                Reach.clip(face(b, face), c.x, c.y, c.z, sphereR, MIN_CELL, cell -> {
+                    double[] q = Reach.corners(cell);
+                    for (int i = 0; i < 12; i += 3) buf.v(pose, (float) (q[i] - b[0]), (float) (q[i + 1] - b[1]), (float) (q[i + 2] - b[2]), rgb, GLASS_ALPHA);
+                });
+            }
             ps.popPose();
         }
 
@@ -144,33 +162,29 @@ public final class ReachSphere extends Feature {
             }));
     }
 
-    /** The six faces of a box that starts at the origin. Culling is off, so the winding does not matter. */
-    private static void box(Buf b, PoseStack.Pose p, float sx, float sy, float sz, float[] rgb) {
-        float x1 = -PAD, y1 = -PAD, z1 = -PAD, x2 = sx + PAD, y2 = sy + PAD, z2 = sz + PAD;
-        b.q(p, rgb, x1, y1, z1, x2, y1, z1, x2, y1, z2, x1, y1, z2);
-        b.q(p, rgb, x1, y2, z1, x2, y2, z1, x2, y2, z2, x1, y2, z2);
-        b.q(p, rgb, x1, y1, z1, x2, y1, z1, x2, y2, z1, x1, y2, z1);
-        b.q(p, rgb, x1, y1, z2, x2, y1, z2, x2, y2, z2, x1, y2, z2);
-        b.q(p, rgb, x1, y1, z1, x1, y1, z2, x1, y2, z2, x1, y2, z1);
-        b.q(p, rgb, x2, y1, z1, x2, y1, z2, x2, y2, z2, x2, y2, z1);
+    /** One face of the box, a hair outside it, as a flat rectangle. Culling is off, so the winding does not matter. */
+    private static double[] face(double[] b, int face) {
+        int axis = face / 2;
+        double[] f = {b[0] - PAD, b[1] - PAD, b[2] - PAD, b[3] + PAD, b[4] + PAD, b[5] + PAD};
+        double plane = (face & 1) == 0 ? f[axis] : f[axis + 3];
+        f[axis] = plane;
+        f[axis + 3] = plane;
+        return f;
     }
 
-    /** Vertices already moved by the pose, exactly sized, and not reused: the renderer reads them after this frame's event. */
+    /** Vertices already moved by the pose. Not reused: the renderer reads them after this frame's event. */
     private static final class Buf {
-        final float[] a;
+        float[] a;
         int n;
         private final Vector3f t = new Vector3f();
 
-        Buf(int vertices) { a = new float[vertices * FLOATS]; }
+        Buf(int vertices) { a = new float[Math.max(vertices, 256) * FLOATS]; }
 
         void v(PoseStack.Pose p, float x, float y, float z, float[] rgb, float alpha) {
+            if (n + FLOATS > a.length) a = java.util.Arrays.copyOf(a, a.length * 2);
             p.pose().transformPosition(x, y, z, t);
             a[n++] = t.x; a[n++] = t.y; a[n++] = t.z;
             a[n++] = rgb[0]; a[n++] = rgb[1]; a[n++] = rgb[2]; a[n++] = alpha;
-        }
-
-        void q(PoseStack.Pose p, float[] rgb, float... xyz) {
-            for (int i = 0; i < 12; i += 3) v(p, xyz[i], xyz[i + 1], xyz[i + 2], rgb, GLASS_ALPHA);
         }
     }
 }
