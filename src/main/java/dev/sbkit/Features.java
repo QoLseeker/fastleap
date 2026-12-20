@@ -2,6 +2,7 @@ package dev.sbkit;
 
 import dev.sbkit.features.FastLeap;
 import dev.sbkit.features.AutoSpringBoots;
+import dev.sbkit.features.ReachSphere;
 
 import java.util.List;
 
@@ -9,7 +10,8 @@ import java.util.List;
 public final class Features {
     public static final List<Feature> ALL = List.of(
         new FastLeap(),
-        new AutoSpringBoots()
+        new AutoSpringBoots(),
+        new ReachSphere()
     );
 
     private Features() {}
