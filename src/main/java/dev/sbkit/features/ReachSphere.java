@@ -11,6 +11,7 @@ import dev.sbkit.mixin.IRenderType;
 import net.fabricmc.fabric.api.client.rendering.v1.SubmitRenderPhases;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.fabricmc.fabric.api.tag.client.v1.ClientTags;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.feature.CustomFeatureRenderer;
@@ -153,7 +154,8 @@ public final class ReachSphere extends Feature {
 
     private boolean wanted(BlockState state) {
         if (wantAll || wanted.contains(state.getBlock())) return !state.isAir();
-        for (TagKey<Block> tag : wantedTags) if (state.is(tag)) return true;
+        for (TagKey<Block> tag : wantedTags) // Hypixel does not send c: tags, so fall back to the ones in the client's mod jars.
+            if (ClientTags.isInWithLocalFallback(tag, state.getBlock())) return true;
         return false;
     }
 
