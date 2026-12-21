@@ -1,8 +1,10 @@
 package dev.sbkit;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 
@@ -48,6 +50,34 @@ public abstract class Setting<T> {
         public Text(String key, String label, String def) { super(key, label, def); }
         JsonElement toJson() { return new JsonPrimitive(get()); }
         void fromJson(JsonElement e) { set(e.getAsString()); }
+    }
+
+    /** A list of block ids ("minecraft:stone"), block tags ("#c:glass_panes") or "*" for every block. */
+    public static final class Blocks extends Setting<List<String>> {
+        public Blocks(String key, String label, List<String> def) { super(key, label, def); }
+
+        /** The stored form of what was typed, with "minecraft:" filled in; null if it cannot be an id. */
+        public static String id(String typed) {
+            String s = typed.trim().toLowerCase(java.util.Locale.ROOT);
+            if (s.equals("*")) return s;
+            String tag = s.startsWith("#") ? "#" : "";
+            s = s.substring(tag.length());
+            if (!s.contains(":")) s = "minecraft:" + s;
+            return s.matches("[a-z0-9_.-]+:[a-z0-9_./-]+") ? tag + s : null;
+        }
+
+        /** Replaces the list instead of changing it, so a reader can spot a change by identity. */
+        @Override public void set(List<String> v) {
+            super.set(v.stream().map(Blocks::id).filter(java.util.Objects::nonNull).distinct().toList());
+        }
+        public void add(String entry) { var l = new ArrayList<>(get()); l.add(entry); set(l); }
+        public void remove(String entry) { var l = new ArrayList<>(get()); l.remove(entry); set(l); }
+        JsonElement toJson() { var a = new JsonArray(); get().forEach(a::add); return a; }
+        void fromJson(JsonElement e) {
+            var l = new ArrayList<String>();
+            e.getAsJsonArray().forEach(x -> l.add(x.getAsString()));
+            set(l);
+        }
     }
 
     public static final class Choice extends Setting<String> {

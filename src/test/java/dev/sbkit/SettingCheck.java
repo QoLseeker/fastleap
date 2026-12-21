@@ -24,6 +24,16 @@ public final class SettingCheck {
         var t = new Setting.Text("t", "T", "Golden Dragon");
         t.fromJson(t.toJson()); assert t.get().equals("Golden Dragon");
 
+        assert Setting.Blocks.id(" Stone ").equals("minecraft:stone");
+        assert Setting.Blocks.id("#c:glass_panes").equals("#c:glass_panes") && Setting.Blocks.id("*").equals("*");
+        assert Setting.Blocks.id("") == null && Setting.Blocks.id("two words") == null && Setting.Blocks.id("a:b:c") == null;
+        var b = new Setting.Blocks("b", "B", List.of());
+        b.add("stone"); b.add("minecraft:stone"); b.add("bad id"); b.add("dirt");
+        assert b.get().equals(List.of("minecraft:stone", "minecraft:dirt"));      // no duplicates, no junk
+        b.remove("minecraft:stone");
+        var loaded = new Setting.Blocks("b", "B", List.of("stone"));
+        loaded.fromJson(b.toJson()); assert loaded.get().equals(List.of("minecraft:dirt"));
+
         assert Dungeon.member("[247] Thor5487 (Mage 42)")[1].equals("Mage");
         assert Dungeon.member("[247] Thor5487 (Mage 42)")[0].equals("Thor5487");
         assert Dungeon.member("Ghost") == null;
