@@ -29,7 +29,7 @@ final class SettingsScreen extends Screen {
 
     SettingsScreen() { super(Component.literal("SB Kit")); }
 
-    private static void rebuild() { Minecraft.getInstance().gui.setScreen(new SettingsScreen()); }
+    static void rebuild() { Minecraft.getInstance().gui.setScreen(new SettingsScreen()); }
 
     @Override
     protected void init() {
@@ -67,6 +67,9 @@ final class SettingsScreen extends Screen {
             box.setValue(v.get());
             box.setResponder(v::set);
             addRenderableWidget(box);
+        } else if (s instanceof Setting.Blocks v) {
+            addRenderableWidget(new Row(x, y, w, v.label, null, () -> "Edit (" + v.get().size() + ")", null,
+                () -> Minecraft.getInstance().gui.setScreen(new BlockListScreen(v))));
         }
     }
 

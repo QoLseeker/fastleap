@@ -18,26 +18,27 @@ import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
- * A sphere around you with the block reach as its radius. Glass blocks and panes inside it are tinted, so you
- * see which ones you can mine from here. Turn the whole thing off with the Enabled switch.
+ * A sphere around you with the block reach as its radius. The part of each listed block inside it is highlighted,
+ * so you see which ones you can mine from here. Turn the whole thing off with the Enabled switch.
  */
 public final class ReachSphere extends Feature {
-    private static final TagKey<Block> GLASS = TagKey.create(Registries.BLOCK, Identifier.parse("c:glass_blocks"));
-    private static final TagKey<Block> PANES = TagKey.create(Registries.BLOCK, Identifier.parse("c:glass_panes"));
     private static final float[] DEFAULT_COLOR = {0.33f, 1f, 1f};
-    private static final float GLASS_ALPHA = 0.7f; // shortcut: fixed tint strength, make it a setting if someone wants it
-    private static final double PAD = 0.002; // keeps the tint from z-fighting the glass it covers
+    private static final double PAD = 0.002; // keeps the tint from z-fighting the block it covers
     private static final double MIN_CELL = 1 / 16.0; // how closely the tint follows the sphere edge
     private static final int LAT = 16, LON = 32, FLOATS = 7; // per vertex: x y z r g b a
     /** Face index = axis * 2 + side: -x, +x, -y, +y, -z, +z. */
@@ -45,9 +46,19 @@ public final class ReachSphere extends Feature {
 
     private final Setting.Int opacity = add(new Setting.Int("opacity", "Sphere opacity (%)", 20, 0, 100, 1));
     private final Setting.Text color = add(new Setting.Text("color", "Color (hex)", "55FFFF"));
+    private final Setting.Text highlight = add(new Setting.Text("highlightColor", "Highlight (hex)", "55FFFF"));
+    private final Setting.Int highlightOpacity = add(new Setting.Int("highlightOpacity", "Highlight opacity (%)", 70, 0, 100, 1));
+    private final Setting.Blocks blocks = add(new Setting.Blocks("blocks", "Highlighted blocks",
+        List.of("#c:glass_blocks", "#c:glass_panes")));
+
+    // The block list, resolved once per change instead of once per block.
+    private List<String> resolved;
+    private final Set<Block> wanted = new HashSet<>();
+    private final List<TagKey<Block>> wantedTags = new ArrayList<>();
+    private boolean wantAll;
 
     private static RenderType type;
-    private List<double[]> glass = new ArrayList<>();
+    private List<double[]> marked = new ArrayList<>();
     private Vec3 prev, cur; // eye position of the last two ticks; the frame position is lerped between them
     private long tickAt;
     private double sphereR = -1;
@@ -72,14 +83,14 @@ public final class ReachSphere extends Feature {
 
     @Override
     public void onWorldChange(Minecraft mc) {
-        glass = new ArrayList<>();
+        marked = new ArrayList<>();
         cur = null;
     }
 
     @Override
     public void onTick(Minecraft mc) {
         if (!on() || mc.player == null || mc.level == null) {
-            glass = new ArrayList<>();
+            marked = new ArrayList<>();
             cur = null;
             return;
         }
@@ -94,6 +105,7 @@ public final class ReachSphere extends Feature {
             sphere = Reach.sphere(r, LAT, LON);
         }
 
+        resolve();
         final List<double[]> next = new ArrayList<>();
         BlockPos base = BlockPos.containing(eye.x, eye.y, eye.z);
         int n = (int) Math.ceil(r);
@@ -101,21 +113,48 @@ public final class ReachSphere extends Feature {
         for (int dx = -n; dx <= n; dx++) for (int dy = -n; dy <= n; dy++) for (int dz = -n; dz <= n; dz++) {
             p.set(base.getX() + dx, base.getY() + dy, base.getZ() + dz);
             var state = mc.level.getBlockState(p);
-            if (!state.is(GLASS) && !state.is(PANES)) continue;
+            if (state.isAir() || !wanted(state)) continue;
+            var shape = state.getShape(mc.level, p);
             final double ox = p.getX(), oy = p.getY(), oz = p.getZ();
-            // A face between two glass blocks is inside the glass and never seen, so it gets no tint.
+            // A full block's face against a solid or another listed full block is never seen, so it gets no tint.
             int sealed = 0;
-            if (state.is(GLASS)) {
-                for (int i = 0; i < 6; i++) if (mc.level.getBlockState(p.relative(DIRS[i])).is(GLASS)) sealed |= 1 << i;
+            if (Block.isShapeFullBlock(shape)) {
+                for (int i = 0; i < 6; i++) {
+                    BlockPos side = p.relative(DIRS[i]);
+                    var other = mc.level.getBlockState(side);
+                    if (other.isSolidRender() || wanted(other) && Block.isShapeFullBlock(other.getShape(mc.level, side))) sealed |= 1 << i;
+                }
             }
             final int hidden = sealed;
             // Per box, so a pane counts by its thin shape and not as a whole block.
-            state.getShape(mc.level, p).forAllBoxes((x1, y1, z1, x2, y2, z2) -> {
+            shape.forAllBoxes((x1, y1, z1, x2, y2, z2) -> {
                 double[] box = {ox + x1, oy + y1, oz + z1, ox + x2, oy + y2, oz + z2, hidden};
                 if (Reach.dist2(eye.x, eye.y, eye.z, box) <= r2) next.add(box);
             });
         }
-        glass = next;
+        marked = next;
+    }
+
+    private void resolve() {
+        if (blocks.get() == resolved) return;
+        resolved = blocks.get();
+        wanted.clear();
+        wantedTags.clear();
+        wantAll = resolved.contains("*");
+        for (String s : resolved) {
+            if (s.equals("*")) continue;
+            if (s.startsWith("#")) wantedTags.add(TagKey.create(Registries.BLOCK, Identifier.parse(s.substring(1))));
+            else {
+                Identifier id = Identifier.parse(s);
+                if (BuiltInRegistries.BLOCK.containsKey(id)) wanted.add(BuiltInRegistries.BLOCK.getValue(id));
+            }
+        }
+    }
+
+    private boolean wanted(BlockState state) {
+        if (wantAll || wanted.contains(state.getBlock())) return !state.isAir();
+        for (TagKey<Block> tag : wantedTags) if (state.is(tag)) return true;
+        return false;
     }
 
     private void render(LevelRenderContext ctx) {
@@ -125,8 +164,10 @@ public final class ReachSphere extends Feature {
         Vec3 c = prev.lerp(cur, Math.min(1.0, (System.nanoTime() - tickAt) / 50e6)); // smooth between 20 tps ticks
 
         float[] rgb = Reach.color(color.get(), DEFAULT_COLOR);
+        float[] tint = Reach.color(highlight.get(), DEFAULT_COLOR);
+        float tintAlpha = highlightOpacity.get() / 100f;
         boolean drawSphere = opacity.get() > 0;
-        List<double[]> boxes = glass;
+        List<double[]> boxes = tintAlpha > 0 ? marked : List.of();
         Buf buf = new Buf(drawSphere ? LAT * LON * 4 : 0);
 
         PoseStack ps = ctx.poseStack();
@@ -145,7 +186,7 @@ public final class ReachSphere extends Feature {
                 // Only the part of the face inside the sphere is kept. Coordinates go out relative to the box, to stay precise far from 0.
                 Reach.clip(face(b, face), c.x, c.y, c.z, sphereR, MIN_CELL, cell -> {
                     double[] q = Reach.corners(cell);
-                    for (int i = 0; i < 12; i += 3) buf.v(pose, (float) (q[i] - b[0]), (float) (q[i + 1] - b[1]), (float) (q[i + 2] - b[2]), rgb, GLASS_ALPHA);
+                    for (int i = 0; i < 12; i += 3) buf.v(pose, (float) (q[i] - b[0]), (float) (q[i + 1] - b[1]), (float) (q[i + 2] - b[2]), tint, tintAlpha);
                 });
             }
             ps.popPose();
