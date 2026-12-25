@@ -1,5 +1,6 @@
 package dev.sbkit;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -120,7 +121,7 @@ final class SettingsScreen extends Screen {
 
         @Override
         public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {
-            if (onRight != null && e.button() == 1 && isMouseOver(e.x(), e.y())) {
+            if (onRight != null && e.button() == InputConstants.MOUSE_BUTTON_RIGHT && isMouseOver(e.x(), e.y())) {
                 onRight.run();
                 return true;
             }

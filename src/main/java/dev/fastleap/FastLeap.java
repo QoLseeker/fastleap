@@ -17,7 +17,6 @@ import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import com.mojang.blaze3d.platform.InputConstants;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.Locale;
 import java.util.HashMap;
@@ -74,7 +73,7 @@ public final class FastLeap implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		KeyMapping.Category cat = KeyMapping.Category.register(Identifier.parse("fastleap:keys"));
-		menuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.fastleap.menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, cat));
+		menuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.fastleap.menu", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), cat));
 
 		ClientTickEvents.START_CLIENT_TICK.register(FastLeap::startTick);
 		ClientTickEvents.END_CLIENT_TICK.register(FastLeap::tick);

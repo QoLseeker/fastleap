@@ -26,7 +26,7 @@ public final class SbKit implements ClientModInitializer {
         each(Feature::init);
 
         KeyMapping.Category category = KeyMapping.Category.register(Identifier.parse("sbkit:keys"));
-        menuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sbkit.menu", InputConstants.Type.KEYSYM, -1, category));
+        menuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sbkit.menu", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), category));
 
         ClientTickEvents.START_CLIENT_TICK.register(mc -> each(f -> f.onStartTick(mc)));
         ClientTickEvents.END_CLIENT_TICK.register(SbKit::endTick);
